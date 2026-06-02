@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>シェルゲーム ボールを探せ — アプリ工場 #251</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root { font-family: -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; }
+  body { font-family: -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; }
+  .cup { transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); cursor: pointer; user-select: none; }
+  .cup:hover:not(.shuffling) { transform: translateY(-8px) scale(1.05); }
+  .cup.lift { transform: translateY(-60px); }
+  .cup.shaking { animation: shake 0.4s ease-in-out; }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .ball { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 2.5rem; transition: opacity 0.3s; }
+  .ball.hidden { opacity: 0; }
+  .ball.revealed { animation: pop 0.5s ease-out; }
+  @keyframes pop { 0% { transform: translateX(-50%) scale(0); } 50% { transform: translateX(-50%) scale(1.3); } 100% { transform: translateX(-50%) scale(1); } }
+  .fade-in { animation: fadeIn 0.4s ease-out; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  :focus-visible { outline: 3px solid #ec4899; outline-offset: 3px; }
+  .glow { box-shadow: 0 0 20px rgba(236, 72, 153, 0.5); }
+</style>
+</head>
+<body class="bg-gradient-to-br from-pink-50 via-rose-50 to-orange-50 min-h-screen">
+
+<header class="bg-gradient-to-r from-pink-600 via-rose-500 to-orange-500 text-white shadow-xl">
+  <div class="max-w-4xl mx-auto px-6 py-8">
+    <span class="inline-block bg-white/25 backdrop-blur-sm px-3 py-1 rounded-full text-sm font-bold mb-3">🏭 アプリ工場 #251</span>
+    <h1 class="text-4xl font-bold mb-2">🥤 シェルゲーム ボールを探せ</h1>
+    <p class="text-pink-50">カップの下に隠れた🔴ボールを目で追え！シャッフル後にカップをクリックしよう。</p>
+  </div>
+</header>
+
+<main class="max-w-4xl mx-auto px-6 py-8 space-y-6">
+
+  <section class="bg-white rounded-2xl shadow-lg p-6 fade-in">
+    <h2 class="text-xl font-bold mb-4 text-gray-800">⚙️ 難易度</h2>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="難易度選択">
+      <button data-diff="easy" class="diff-btn px-5 py-2 rounded-full bg-green-500 text-white font-bold hover:bg-green-600" aria-label="易しい・シャッフル5回">易 (5回)</button>
+      <button data-diff="medium" class="diff-btn px-5 py-2 rounded-full bg-yellow-500 text-white font-bold hover:bg-yellow-600" aria-label="中・シャッフル10回">中 (10回)</button>
+      <button data-diff="hard" class="diff-btn px-5 py-2 rounded-full bg-red-500 text-white font-bold hover:bg-red-600" aria-label="難しい・シャッフル15回">難 (15回)</button>
+    </div>
+    <p class="mt-3 text-sm text-gray-600">現在の難易度: <span id="curDiff" class="font-bold text-pink-600">中 (10回)</span></p>
+  </section>
+
+  <section class="bg-white rounded-2xl shadow-lg p-6 fade-in">
+    <div class="grid grid-cols-4 gap-4 text-center mb-6">
+      <div class="bg-pink-50 rounded-xl p-3">
+        <div class="text-xs text-gray-500">連続正解</div>
+        <div id="streak" class="text-2xl font-bold text-pink-600">0</div>
+      </div>
+      <div class="bg-orange-50 rounded-xl p-3">
+        <div class="text-xs text-gray-500">最高連続</div>
+        <div id="bestStreak" class="text-2xl font-bold text-orange-600">0</div>
+      </div>
+      <div class="bg-green-50 rounded-xl p-3">
+        <div class="text-xs text-gray-500">正解</div>
+        <div id="winCount" class="text-2xl font-bold text-green-600">0</div>
+      </div>
+      <div class="bg-gray-50 rounded-xl p-3">
+        <div class="text-xs text-gray-500">プレイ</div>
+        <div id="playCount" class="text-2xl font-bold text-gray-700">0</div>
+      </div>
+    </div>
+
+    <div class="relative h-48 bg-gradient-to-b from-amber-100 to-amber-200 rounded-xl border-4 border-amber-300 overflow-hidden" id="stage" aria-label="シェルゲーム盤面">
+      <div class="absolute inset-x-0 bottom-0 h-1 bg-amber-700"></div>
+      <div class="absolute inset-x-0 bottom-0 flex justify-around items-end h-full px-4" id="cupTrack"></div>
+    </div>
+
+    <div id="message" class="mt-4 text-center text-lg font-bold min-h-[2rem]" role="status" aria-live="polite"></div>
+
+    <div class="mt-4 flex flex-wrap gap-2 justify-center">
+      <button id="startBtn" class="px-6 py-3 rounded-full bg-gradient-to-r from-pink-600 to-rose-600 text-white font-bold shadow-lg hover:scale-105 transition" aria-label="ゲーム開始">🎲 開始 / シャッフル</button>
+      <button id="resetBtn" class="px-6 py-3 rounded-full bg-gray-200 text-gray-700 font-bold hover:bg-gray-300" aria-label="統計リセット">📊 統計リセット</button>
+    </div>
+  </section>
+
+  <section class="bg-white rounded-2xl shadow-lg p-6 fade-in">
+    <h2 class="text-xl font-bold mb-3 text-gray-800">📖 遊び方</h2>
+    <ol class="list-decimal list-inside text-gray-700 space-y-1 text-sm">
+      <li>難易度を選択 → 「開始」ボタンでスタート</li>
+      <li>赤いボール🔴の位置を覚える（3秒）</li>
+      <li>カップがシャッフルされる様子を目で追う</li>
+      <li>ボールが入っていると思うカップをクリック！</li>
+      <li>連続正解を狙ってハイスコアを更新しよう</li>
+    </ol>
+  </section>
+</main>
+
+<footer class="text-center text-gray-500 text-sm py-6">🏭 アプリ工場 #251 / MIT License</footer>
+
+<script>
+const KEY = 'app-factory-shell-game-find-ball-v1';
+const DIFFS = { easy: { label: '易 (5回)', shuffles: 5 }, medium: { label: '中 (10回)', shuffles: 10 }, hard: { label: '難 (15回)', shuffles: 15 } };
+
+let state = load();
+let cups = []; // cup elements
+let order = [0, 1, 2]; // position index → cup id
+let ballCupId = 0;
+let phase = 'idle'; // idle, peek, shuffling, guess, result
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return { diff: 'medium', streak: 0, bestStreak: 0, winCount: 0, playCount: 0 };
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+
+function renderStats() {
+  document.getElementById('streak').textContent = state.streak;
+  document.getElementById('bestStreak').textContent = state.bestStreak;
+  document.getElementById('winCount').textContent = state.winCount;
+  document.getElementById('playCount').textContent = state.playCount;
+  document.getElementById('curDiff').textContent = DIFFS[state.diff].label;
+}
+
+function buildCups() {
+  const track = document.getElementById('cupTrack');
+  track.innerHTML = '';
+  cups = [];
+  for (let i = 0; i < 3; i++) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'relative flex flex-col items-center';
+    wrapper.style.width = '90px';
+    const ball = document.createElement('div');
+    ball.className = 'ball hidden';
+    ball.textContent = '🔴';
+    ball.dataset.role = 'ball';
+    const cup = document.createElement('div');
+    cup.className = 'cup text-7xl';
+    cup.textContent = '🥤';
+    cup.dataset.cupId = i;
+    cup.setAttribute('role', 'button');
+    cup.setAttribute('aria-label', `カップ ${i+1}`);
+    cup.tabIndex = 0;
+    cup.addEventListener('click', () => onCupClick(i));
+    cup.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onCupClick(i); } });
+    wrapper.appendChild(ball);
+    wrapper.appendChild(cup);
+    track.appendChild(wrapper);
+    cups.push({ wrapper, cup, ball, id: i });
+  }
+}
+
+function setMessage(text, color = 'text-gray-700') {
+  const m = document.getElementById('message');
+  m.className = `mt-4 text-center text-lg font-bold min-h-[2rem] ${color}`;
+  m.textContent = text;
+}
+
+async function startGame() {
+  if (phase === 'shuffling' || phase === 'peek') return;
+  phase = 'peek';
+  buildCups();
+  order = [0, 1, 2];
+  ballCupId = Math.floor(Math.random() * 3);
+  // reveal ball
+  cups.forEach(c => {
+    c.ball.classList.add('hidden');
+    if (c.id === ballCupId) { c.ball.classList.remove('hidden'); c.ball.classList.add('revealed'); }
+    c.cup.classList.add('lift');
+  });
+  setMessage('🔴 ボールの位置を覚えて！', 'text-pink-600');
+  await sleep(2200);
+  // hide ball
+  cups.forEach(c => {
+    c.cup.classList.remove('lift');
+    setTimeout(() => c.ball.classList.add('hidden'), 400);
+  });
+  await sleep(600);
+  phase = 'shuffling';
+  setMessage('🌀 シャッフル中...', 'text-orange-600');
+  const n = DIFFS[state.diff].shuffles;
+  for (let i = 0; i < n; i++) {
+    await shuffleOnce();
+  }
+  phase = 'guess';
+  setMessage('🤔 ボールはどのカップ？クリック！', 'text-purple-600');
+}
+
+async function shuffleOnce() {
+  // pick two adjacent positions (0-1 or 1-2)
+  const a = Math.floor(Math.random() * 2); // 0 or 1
+  const b = a + 1;
+  // swap cups in DOM order array, but visually animate them
+  const track = document.getElementById('cupTrack');
+  const wA = cups.find(c => c.id === order[a]).wrapper;
+  const wB = cups.find(c => c.id === order[b]).wrapper;
+  wA.classList.add('shaking');
+  wB.classList.add('shaking');
+  await sleep(150);
+  // swap DOM
+  const children = Array.from(track.children);
+  const idxA = children.indexOf(wA);
+  const idxB = children.indexOf(wB);
+  if (idxA < idxB) {
+    track.insertBefore(wB, wA);
+  } else {
+    track.insertBefore(wA, wB);
+  }
+  // swap in order array
+  [order[a], order[b]] = [order[b], order[a]];
+  await sleep(200);
+  wA.classList.remove('shaking');
+  wB.classList.remove('shaking');
+  await sleep(80);
+}
+
+function onCupClick(cupId) {
+  if (phase !== 'guess') return;
+  phase = 'result';
+  state.playCount += 1;
+  const correct = cupId === ballCupId;
+  // reveal all
+  cups.forEach(c => {
+    if (c.id === ballCupId) { c.ball.classList.remove('hidden'); c.ball.classList.add('revealed'); }
+    c.cup.classList.add('lift');
+  });
+  if (correct) {
+    state.streak += 1;
+    state.winCount += 1;
+    if (state.streak > state.bestStreak) state.bestStreak = state.streak;
+    setMessage(`🎉 正解！ 連続 ${state.streak} 回`, 'text-green-600');
+  } else {
+    state.streak = 0;
+    setMessage('💧 残念...もう一度！', 'text-red-600');
+  }
+  save();
+  renderStats();
+  phase = 'idle';
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// init
+document.querySelectorAll('.diff-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.diff = btn.dataset.diff;
+    save();
+    renderStats();
+  });
+});
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (!confirm('統計をリセットしますか？')) return;
+  state = { diff: state.diff, streak: 0, bestStreak: 0, winCount: 0, playCount: 0 };
+  save(); renderStats();
+});
+
+buildCups();
+renderStats();
+setMessage('「開始」を押してね 👇', 'text-gray-500');
+</script>
+</body>
+</html>
